@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>企鵝搶水果大作戰</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+
+        body {
+            font-family: 'Inter', sans-serif;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #f0f4f8;
+            color: #334155;
+            flex-direction: column;
+            gap: 20px;
+        }
+
+        .game-container {
+            border-radius: 20px;
+            box-shadow: 0 10px 20px rgba(0, 0, 0, 0.1);
+            background-color: #ffffff;
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            position: relative; /* For absolute positioning of the game over screen */
+        }
+        
+        canvas {
+            /* 更改為淺冰藍色，模擬雪地/冰面 */
+            background-color: #E0F7FA; 
+            border-radius: 12px;
+            /* 調整邊框顏色以搭配雪地主題 */
+            border: 4px solid #B2EBF2;
+        }
+        
+        .instructions {
+            margin-top: 15px;
+            text-align: center;
+            font-size: 1.1em;
+            font-weight: 500;
+            color: #475569;
+        }
+
+        .instructions span {
+            font-weight: 700;
+            color: #1e3a8a;
+        }
+
+        .game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(255, 255, 255, 0.9);
+            border-radius: 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            gap: 20px;
+            font-size: 2em;
+            color: #1e3a8a;
+            font-weight: bold;
+            display: none; /* Initially hidden */
+        }
+
+        .game-over-screen h2 {
+            font-size: 2em;
+        }
+
+        .game-over-screen p {
+            font-size: 1.2em;
+            margin-bottom: 20px;
+        }
+
+        .restart-button {
+            padding: 12px 24px;
+            background-color: #1e3a8a;
+            color: #ffffff;
+            font-size: 1em;
+            font-weight: bold;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+            transition: transform 0.2s, box-shadow 0.2s;
+        }
+
+        .restart-button:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 8px rgba(0, 0, 0, 0.15);
+        }
+
+        .start-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(255, 255, 255, 0.9);
+            border-radius: 20px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            text-align: center;
+            font-size: 1.5em;
+            color: #1e3a8a;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <h1>企鵝搶水果大作戰</h1>
+        <canvas id="gameCanvas" width="800" height="600"></canvas>
+        <div class="instructions">
+            使用 <span>WASD</span> 或 <span>方向鍵</span> 來移動人物。收集可愛的水果！小心鯊魚！
+        </div>
+        
+        <!-- 遊戲開始畫面 -->
+        <div class="start-screen" id="startScreen">
+            <p>按任意鍵開始遊戲</p>
+        </div>
+
+        <!-- 遊戲結束畫面 -->
+        <div class="game-over-screen" id="gameOverScreen">
+            <h2 id="gameOverMessage"></h2>
+            <p>你的最終分數是: <span id="finalScore">0</span></p>
+            <button id="restartButton" class="restart-button">重新開始</button>
+        </div>
+    </div>
+
+    <script>
+        window.onload = function() {
+            // 取得 Canvas 元素和 2D 繪圖環境
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            const gameOverScreen = document.getElementById('gameOverScreen');
+            const finalScoreElement = document.getElementById('finalScore');
+            const gameOverMessageElement = document.getElementById('gameOverMessage');
+            const restartButton = document.getElementById('restartButton');
+            const startScreen = document.getElementById('startScreen');
+
+            // --- 遊戲狀態變數 ---
+            let score = 0;
+            let totalTime = 60; // 總時間 (秒)
+            let isGameOver = false;
+            let gameStarted = false; // 新增遊戲開始標誌
+            let startTime = Date.now();
+            const WINNING_SCORE = 30; // 勝利分數設定為 30
+            let finalTimeLeft = totalTime; // 儲存遊戲結束時的剩餘時間
+
+            // --- 背景雪花裝飾 ---
+            const snowflakes = [];
+            const NUM_SNOWFLAKES = 50; 
+            
+            // --- 背景冰塊裝飾 ---
+            const iceChunks = [];
+            const NUM_ICE_CHUNKS = 15;
+
+            // --- 遊戲物件設定 ---
+            const player = {
+                x: canvas.width / 2, // 初始 x 座標 (中心點)
+                y: canvas.height / 2, // 初始 y 座標 (中心點)
+                width: 70, // 寬度
+                height: 70, // 高度
+                speed: 5, // 移動速度
+                emoji: '🐧' // 企鵝圖案
+            };
+            
+            const opponent = {
+                x: 50, // 初始 x 座標 (中心點)
+                y: 50, // 初始 y 座標 (中心點)
+                width: 50, // 寬度
+                height: 50, // 高度
+                speed: 2.5, // 移動速度，比玩家慢
+                emoji: '🦈' // 鯊魚圖案
+            };
+
+            // 用於追蹤按鍵狀態的物件
+            const keys = {
+                ArrowUp: false,
+                ArrowDown: false,
+                ArrowLeft: false,
+                ArrowRight: false,
+                w: false,
+                a: false,
+                s: false,
+                d: false
+            };
+
+            // 道具陣列
+            const props = [];
+            const fruitEmojis = ['🍎', '🍊', '🍌', '🍇', '🍉'];
+
+            // 生成隨機道具
+            function generateProp() {
+                const propSize = 40; // 調整道具大小以適應水果圖案
+                
+                // *** 修正: 將 prop.x 和 prop.y 設定為中心點座標 ***
+                // 確保 x 座標在邊界內 (從 propSize/2 到 canvas.width - propSize/2)
+                const x = Math.random() * (canvas.width - propSize) + propSize / 2;
+                // 確保 y 座標在邊界內 (從 propSize/2 到 canvas.height - propSize/2)
+                const y = Math.random() * (canvas.height - propSize) + propSize / 2;
+
+                const prop = {
+                    x: x, // 中心點 X
+                    y: y, // 中心點 Y
+                    width: propSize,
+                    height: propSize,
+                    emoji: fruitEmojis[Math.floor(Math.random() * fruitEmojis.length)] // 隨機選擇一個水果圖案
+                };
+                props.push(prop);
+            }
+
+            // 初始生成 5 個道具
+            function initializeProps() {
+                props.length = 0; // 清空道具陣列
+                for (let i = 0; i < 5; i++) {
+                    generateProp();
+                }
+            }
+            
+            // 初始生成靜態雪花
+            function initializeSnowflakes() {
+                snowflakes.length = 0;
+                for (let i = 0; i < NUM_SNOWFLAKES; i++) {
+                    snowflakes.push({
+                        x: Math.random() * canvas.width,
+                        y: Math.random() * canvas.height,
+                        radius: Math.random() * 2 + 0.5, // 半徑 0.5 到 2.5
+                        alpha: Math.random() * 0.5 + 0.5 // 透明度 50% 到 100%
+                    });
+                }
+            }
+            
+            // 繪製靜態雪花
+            function drawSnowflakes() {
+                snowflakes.forEach(flake => {
+                    // 使用白色和不同的透明度來模擬雪地裝飾
+                    ctx.fillStyle = `rgba(255, 255, 255, ${flake.alpha})`;
+                    ctx.beginPath();
+                    ctx.arc(flake.x, flake.y, flake.radius, 0, Math.PI * 2);
+                    ctx.fill();
+                });
+            }
+            
+            // 初始生成冰塊裝飾
+            function initializeIceChunks() {
+                iceChunks.length = 0;
+                for (let i = 0; i < NUM_ICE_CHUNKS; i++) {
+                    const width = Math.random() * 20 + 10; // 寬度 10 到 30
+                    const height = Math.random() * 20 + 10; // 高度 10 到 30
+                    iceChunks.push({
+                        x: Math.random() * (canvas.width - width),
+                        y: Math.random() * (canvas.height - height),
+                        width: width,
+                        height: height
+                    });
+                }
+            }
+            
+            // 繪製冰塊裝飾 (半透明淺藍色方塊)
+            function drawIceChunks() {
+                // 半透明淺藍色 (Light Cyan with 60% opacity)
+                ctx.fillStyle = 'rgba(173, 216, 230, 0.6)'; 
+                iceChunks.forEach(chunk => {
+                    ctx.fillRect(chunk.x, chunk.y, chunk.width, chunk.height);
+                });
+            }
+
+
+            // --- 事件監聽器 ---
+            document.addEventListener('keydown', (event) => {
+                if (isGameOver) return; // 遊戲結束時不處理按鍵
+                
+                const key = event.key.toLowerCase();
+                if (keys.hasOwnProperty(key)) {
+                    // 如果遊戲尚未開始，則在第一次按鍵時啟動遊戲
+                    if (!gameStarted) {
+                        gameStarted = true;
+                        startTime = Date.now();
+                        startScreen.style.display = 'none'; // 隱藏開始畫面
+                    }
+                    keys[key] = true;
+                }
+            });
+
+            document.addEventListener('keyup', (event) => {
+                if (isGameOver) return; // 遊戲結束時不處理按鍵
+                const key = event.key.toLowerCase();
+                if (keys.hasOwnProperty(key)) {
+                    keys[key] = false;
+                }
+            });
+
+            restartButton.addEventListener('click', () => {
+                restartGame();
+            });
+
+            // --- 遊戲繪圖函數 ---
+            function drawPlayer() {
+                // 將字體大小設定為 60px (用於企鵝 Emoji)
+                ctx.font = '60px sans-serif'; 
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(player.emoji, player.x, player.y);
+            }
+            
+            function drawOpponent() {
+                // 將字體大小設定為 55px (用於鯊魚 Emoji)
+                ctx.font = '55px sans-serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(opponent.emoji, opponent.x, opponent.y);
+            }
+
+            function drawProps() {
+                props.forEach(prop => {
+                    ctx.font = '40px sans-serif'; // 設定水果圖案的字體大小
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    // *** 修正: 由於 prop.x, prop.y 現在是中心點，繪製時直接使用它們 ***
+                    ctx.fillText(prop.emoji, prop.x, prop.y);
+                });
+            }
+
+            function drawScore() {
+                ctx.fillStyle = '#1e3a8a';
+                ctx.font = '24px Inter';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'top';
+                // 顯示目標分數
+                ctx.fillText(`分數: ${score} / ${WINNING_SCORE}`, 20, 20);
+            }
+            
+            function drawTimer() {
+                let timeLeft = totalTime;
+
+                if (gameStarted) {
+                    if (!isGameOver) {
+                        // 遊戲進行中：持續計算剩餘時間
+                        const elapsedTime = (Date.now() - startTime) / 1000;
+                        timeLeft = Math.max(0, totalTime - elapsedTime);
+
+                        // 時間到期檢查 (只在遊戲進行中檢查)
+                        if (timeLeft <= 0) {
+                            isGameOver = true;
+                            endGame('time_up');
+                            return; // 立即返回，避免繪製
+                        }
+                    } else {
+                        // 遊戲已結束：使用 endGame 中儲存的最終剩餘時間 (凍結計時)
+                        timeLeft = finalTimeLeft;
+                    }
+                }
+                
+                ctx.fillStyle = '#1e3a8a';
+                ctx.font = '24px Inter';
+                ctx.textAlign = 'right';
+                ctx.textBaseline = 'top';
+                const timeText = `時間: ${timeLeft.toFixed(1)}s`;
+                ctx.fillText(timeText, canvas.width - 20, 20);
+            }
+
+            // 碰撞檢測函數 (此函數假設所有物件的 x, y 都是中心點座標)
+            function checkCollision(obj1, obj2) {
+                // 將物件的中心點位置轉換為 AABB 邊界
+                const obj1Left = obj1.x - obj1.width / 2;
+                const obj1Top = obj1.y - obj1.height / 2;
+                const obj1Right = obj1Left + obj1.width;
+                const obj1Bottom = obj1Top + obj1.height;
+
+                const obj2Left = obj2.x - obj2.width / 2;
+                const obj2Top = obj2.y - obj2.height / 2;
+                const obj2Right = obj2Left + obj2.width;
+                const obj2Bottom = obj2Top + obj2.height;
+
+                return obj1Left < obj2Right &&
+                       obj1Right > obj2Left &&
+                       obj1Top < obj2Bottom &&
+                       obj1Bottom > obj2Top;
+            }
+
+            // 遊戲結束函數
+            function endGame(reason) {
+                // *** 步驟 1: 在遊戲結束時，計算並儲存最終剩餘時間 (凍結計時) ***
+                if (gameStarted) {
+                    const elapsedTime = (Date.now() - startTime) / 1000;
+                    finalTimeLeft = Math.max(0, totalTime - elapsedTime);
+                }
+
+                finalScoreElement.textContent = score;
+                if (reason === 'time_up') {
+                    gameOverMessageElement.textContent = '時間到！';
+                } else if (reason === 'caught') {
+                    // 這是被抓到時停止計時的邏輯
+                    gameOverMessageElement.textContent = '你被鯊魚抓到了！';
+                } else if (reason === 'win') { // 處理勝利條件
+                    // 勝利訊息使用更顯眼的顏色
+                    gameOverScreen.style.color = '#10b981';
+                    gameOverMessageElement.textContent = '🎊 恭喜你！成功收集所有水果！ 🎊';
+                }
+                gameOverScreen.style.display = 'flex';
+            }
+
+            // 重新開始遊戲函數
+            function restartGame() {
+                // 重設所有狀態
+                score = 0;
+                isGameOver = false;
+                gameStarted = false;
+                player.x = canvas.width / 2;
+                player.y = canvas.height / 2;
+                opponent.x = 50;
+                opponent.y = 50;
+                initializeProps(); // 重新生成道具
+                initializeSnowflakes(); // 重新生成雪花裝飾
+                initializeIceChunks(); // 重新生成冰塊裝飾
+                finalTimeLeft = totalTime; // 重設最終時間
+
+                // 隱藏遊戲結束畫面，並重設文字顏色
+                gameOverScreen.style.display = 'none';
+                gameOverScreen.style.color = '#1e3a8a'; // 重設顏色
+                startScreen.style.display = 'flex'; // 顯示開始畫面
+            }
+            
+            // 更新對手位置 (簡單追蹤 AI)
+            function updateOpponent() {
+                const dx = player.x - opponent.x;
+                const dy = player.y - opponent.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+
+                if (distance > opponent.speed) {
+                    opponent.x += (dx / distance) * opponent.speed;
+                    opponent.y += (dy / distance) * opponent.speed;
+                }
+            }
+
+            // --- 遊戲主迴圈 ---
+            function gameLoop() {
+                // 檢查遊戲是否結束或尚未開始
+                if (!isGameOver && gameStarted) {
+                    // 1. 更新人物位置（控制優化）
+                    let dx = 0;
+                    let dy = 0;
+                    if (keys.ArrowUp || keys.w) {
+                        dy = -1;
+                    }
+                    if (keys.ArrowDown || keys.s) {
+                        dy = 1;
+                    }
+                    if (keys.ArrowLeft || keys.a) {
+                        dx = -1;
+                    }
+                    if (keys.ArrowRight || keys.d) {
+                        dx = 1;
+                    }
+
+                    const magnitude = Math.sqrt(dx * dx + dy * dy);
+                    if (magnitude > 0) {
+                        player.x += (dx / magnitude) * player.speed;
+                        player.y += (dy / magnitude) * player.speed;
+                    }
+
+                    // 2. 更新對手位置
+                    updateOpponent();
+
+                    // 3. 邊界碰撞檢測
+                    if (player.x - player.width / 2 < 0) player.x = player.width / 2;
+                    if (player.x + player.width / 2 > canvas.width) player.x = canvas.width - player.width / 2;
+                    if (player.y - player.height / 2 < 0) player.y = player.height / 2;
+                    if (player.y + player.height / 2 > canvas.height) player.y = canvas.height - player.height / 2;
+
+                    // 4. 道具碰撞檢測
+                    for (let i = props.length - 1; i >= 0; i--) {
+                        if (checkCollision(player, props[i])) {
+                            score++; // 分數增加
+                            props.splice(i, 1); // 移除被收集的道具
+                            generateProp(); // 生成一個新的道具
+
+                            // 檢查勝利條件
+                            if (score >= WINNING_SCORE) {
+                                isGameOver = true;
+                                endGame('win');
+                                // 立即停止迴圈，避免繼續執行其他邏輯
+                                return; 
+                            }
+                        }
+                    }
+                    
+                    // 5. 玩家和對手碰撞檢測 (被抓到，停止計時)
+                    if (checkCollision(player, opponent)) {
+                        isGameOver = true;
+                        // 呼叫 endGame 時會立即計算並凍結剩餘時間
+                        endGame('caught');
+                    }
+                }
+
+                // 6. 清除畫布
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // 7. 繪製所有遊戲物件
+                drawSnowflakes(); // 繪製雪花
+                drawIceChunks();  // 繪製冰塊
+                drawProps();
+                drawPlayer();
+                drawOpponent();
+                drawScore();
+                drawTimer();
+
+                // 8. 循環呼叫主迴圈
+                requestAnimationFrame(gameLoop);
+            }
+
+            // 啟動遊戲主迴圈
+            initializeProps(); // 首次載入時初始化道具
+            initializeSnowflakes(); // 首次載入時初始化雪花
+            initializeIceChunks(); // 首次載入時初始化冰塊裝飾
+            gameLoop();
+        };
+    </script>
+</body>
+</html>
